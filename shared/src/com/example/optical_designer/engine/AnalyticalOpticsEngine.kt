@@ -97,7 +97,10 @@ data class OpticalRay(
     var y: Double,
     var u: Double,
     val y0: Double,
-    var weight: Double = 1.0,
+    val u0: Double = u,
+    var hy: Double = 0.0,
+    var hu: Double = 0.0,
+    val weight: Double = 1.0,
     var isBlocked: Boolean = false
 )
 
@@ -256,12 +259,9 @@ object AnalyticalOpticsEngine {
     }
 
     /**
-     * Continuous cumulative energy approximation for detector screen / aperture power collection.
-     * Step 1: Sort detector rays by radius abs(ray.y)
-     * Step 2: Build cumulative power table (radius, cumulativePower) starting strictly at origin (0, 0)
-     * Step 3: Continuous central density integration (P ~ r^2) for sub-grid apertures, piecewise linear beyond
-     * Step 4: Used to compute detector efficiency, encircled power, and spillover loss.
-     * Conserves energy strictly without artificial power creation or quantization artifacts.
+     * Phase-Space Tile Overlap Integration for aperture and detector power collection.
+     * Evaluates continuous geometric overlap of each ray tile [y - hy, y + hy] with aperture [-R, +R].
+     * Original physical ray weights are NEVER rewritten or modified, preserving physical distribution.
      */
     private fun aperturePowerFraction(
         rays: List<OpticalRay>,
@@ -270,66 +270,30 @@ object AnalyticalOpticsEngine {
         val unblocked = rays.filter { !it.isBlocked }
         if (unblocked.isEmpty() || radiusMm <= 0.0) return 0.0
 
-        // Step 1: Sort detector rays by radius
-        val sorted = unblocked.sortedBy { abs(it.y) }
+        var collectedWeight = 0.0
+        for (ray in unblocked) {
+            val rCenter = abs(ray.y)
+            val halfW = max(1e-9, ray.hy)
 
-        // Step 2: Build cumulative power table with distinct sample radii starting at origin (0, 0)
-        val distinctRadii = mutableListOf<Double>()
-        val cumPower = mutableListOf<Double>()
+            val yMin = rCenter - halfW
+            val yMax = rCenter + halfW
 
-        // Origin point (0, 0) ensures C(0) = 0.0 for continuous energy conservation
-        distinctRadii.add(0.0)
-        cumPower.add(0.0)
-
-        var accum = 0.0
-        for (ray in sorted) {
-            val r = abs(ray.y)
-            accum += ray.weight
-            if (r > 1e-12) {
-                if (distinctRadii.size > 1 && abs(r - distinctRadii.last()) < 1e-12) {
-                    cumPower[cumPower.lastIndex] = accum
-                } else {
-                    distinctRadii.add(r)
-                    cumPower.add(accum)
+            if (yMax <= radiusMm) {
+                // Ray tile is completely inside aperture
+                collectedWeight += ray.weight
+            } else if (yMin < radiusMm) {
+                // Ray tile partially overlaps aperture boundary
+                val overlapMin = max(0.0, yMin)
+                val overlapMax = min(radiusMm, yMax)
+                val overlapLength = overlapMax - overlapMin
+                val tileWidth = yMax - yMin
+                if (overlapLength > 0.0 && tileWidth > 1e-12) {
+                    val frac = (overlapLength / tileWidth).coerceIn(0.0, 1.0)
+                    collectedWeight += ray.weight * frac
                 }
             }
         }
-
-        if (distinctRadii.size == 1) {
-            return accum
-        }
-
-        // Step 3: Interpolation
-        if (radiusMm >= distinctRadii.last()) {
-            return cumPower.last()
-        }
-
-        // Adaptive sub-grid smoothing core: scale smooth index with ray density (5% of unblocked rays, min 10)
-        val smoothIndex = maxOf(10, (distinctRadii.lastIndex * 0.05).toInt()).coerceAtMost(distinctRadii.lastIndex)
-        val rSmooth = distinctRadii[smoothIndex]
-
-        if (radiusMm <= rSmooth && rSmooth > 1e-12) {
-            val ratio = (radiusMm / rSmooth).coerceIn(0.0, 1.0)
-            return cumPower[smoothIndex] * ratio * ratio
-        }
-
-        // Piecewise linear interpolation for radii spanning well-sampled ray regions
-        for (i in 1 until distinctRadii.size) {
-            if (radiusMm <= distinctRadii[i]) {
-                val rPrev = distinctRadii[i - 1]
-                val rNext = distinctRadii[i]
-                val pPrev = cumPower[i - 1]
-                val pNext = cumPower[i]
-                val dr = rNext - rPrev
-                return if (dr > 1e-12) {
-                    pPrev + (pNext - pPrev) * ((radiusMm - rPrev) / dr)
-                } else {
-                    pNext
-                }
-            }
-        }
-
-        return cumPower.last()
+        return collectedWeight
     }
 
     /**
@@ -346,11 +310,22 @@ object AnalyticalOpticsEngine {
         var accum = 0.0
         val target = totalWeight * 0.90
 
-        for ((_, u, _, weight) in sorted) {
-            accum += weight
+        for (i in sorted.indices) {
+            val ray = sorted[i]
+            accum += ray.weight
             if (accum >= target) {
-                val halfAngleRad = abs(atan(u))
-                return (2.0 * halfAngleRad * 180.0 / kotlin.math.PI).coerceAtLeast(0.0)
+                val uCurr = abs(atan(ray.u))
+                if (i > 0) {
+                    val uPrev = abs(atan(sorted[i - 1].u))
+                    val accumPrev = accum - ray.weight
+                    val dW = ray.weight
+                    if (dW > 1e-12) {
+                        val t = (target - accumPrev) / dW
+                        val halfAngleRad = uPrev + t * (uCurr - uPrev)
+                        return (2.0 * halfAngleRad * 180.0 / kotlin.math.PI).coerceAtLeast(0.0)
+                    }
+                }
+                return (2.0 * uCurr * 180.0 / kotlin.math.PI).coerceAtLeast(0.0)
             }
         }
         return (2.0 * abs(atan(sorted.last().u)) * 180.0 / kotlin.math.PI).coerceAtLeast(0.0)
@@ -358,14 +333,17 @@ object AnalyticalOpticsEngine {
 
     private fun refractSurface(ray: OpticalRay, nBefore: Double, nAfter: Double, radius: Double) {
         if (ray.isBlocked) return
+        val ratio = nBefore / nAfter
         if (radius.isInfinite() || radius == 0.0) {
             // Paraxial Snell's law refraction at flat surface: u_after = (nBefore / nAfter) * u_before
-            ray.u *= (nBefore / nAfter)
+            ray.u *= ratio
+            ray.hu *= ratio
         } else {
             // Paraxial Snell's law refraction matrix at curved surface:
             // u_after = (nBefore / nAfter) * u_before - ((nAfter - nBefore) / (nAfter * radius)) * y
             val powerCoeff = (nAfter - nBefore) / (nAfter * radius)
-            ray.u = (nBefore / nAfter) * ray.u - powerCoeff * ray.y
+            ray.u = ratio * ray.u - powerCoeff * ray.y
+            ray.hu = ratio * ray.hu + abs(powerCoeff) * ray.hy
         }
     }
 
@@ -399,7 +377,11 @@ object AnalyticalOpticsEngine {
             com.example.optical_designer.model.SourceType.LASER_DIODE -> 321
             else -> 201
         }
-        val deltaTheta = if (uSampleCount > 1) (2.0 * divHalfRad) / (uSampleCount - 1) else 0.0
+        val dy0 = if (ySampleCount > 1) (2.0 * emitterHalfHeight) / (ySampleCount - 1) else (2.0 * emitterHalfHeight)
+        val halfWidthY0 = dy0 / 2.0
+
+        val deltaTheta = if (uSampleCount > 1) (2.0 * divHalfRad) / (uSampleCount - 1) else (2.0 * divHalfRad)
+        val halfWidthU0 = tan(deltaTheta / 2.0)
 
         for (j in 0 until ySampleCount) {
             val tY = if (ySampleCount > 1) -1.0 + 2.0 * j / (ySampleCount - 1) else 0.0
@@ -452,13 +434,33 @@ object AnalyticalOpticsEngine {
                 }
 
                 val rawWeight = wSpatial * wAngular
-                rawRays.add(OpticalRay(y0, u0, y0, weight = rawWeight, isBlocked = false))
+                rawRays.add(
+                    OpticalRay(
+                        y = y0,
+                        u = u0,
+                        y0 = y0,
+                        u0 = u0,
+                        hy = halfWidthY0,
+                        hu = halfWidthU0,
+                        weight = rawWeight,
+                        isBlocked = false
+                    )
+                )
             }
         }
 
         val totalInitialWeight = rawRays.sumOf { it.weight }.coerceAtLeast(1e-12)
         val rayBundle = rawRays.map { ray ->
-            OpticalRay(ray.y, ray.u, ray.y0, weight = ray.weight / totalInitialWeight, isBlocked = ray.isBlocked)
+            OpticalRay(
+                y = ray.y,
+                u = ray.u,
+                y0 = ray.y0,
+                u0 = ray.u0,
+                hy = ray.hy,
+                hu = ray.hu,
+                weight = ray.weight / totalInitialWeight,
+                isBlocked = ray.isBlocked
+            )
         }.toMutableList()
 
         var currentZ = source.positionZMm
@@ -570,30 +572,18 @@ object AnalyticalOpticsEngine {
             val beamRadiusAtElem = getTopUnblockedRadius(rayBundle, apertureRadius)
 
             if (apertureRadius > 0.0) {
-                val unblockedBefore = rayBundle.filter { !it.isBlocked }.sortedBy { abs(it.y) }
-                if (unblockedBefore.isNotEmpty()) {
-                    val targetTransmittedWeight = aperturePowerFraction(unblockedBefore, apertureRadius)
-
-                    var accumWeight = 0.0
-                    for (ray in unblockedBefore) {
-                        val r = abs(ray.y)
-                        if (r <= apertureRadius) {
-                            accumWeight += ray.weight
-                        } else {
-                            val remainingNeeded = max(0.0, targetTransmittedWeight - accumWeight)
-                            if (remainingNeeded > 1e-12 && ray.weight > 1e-12) {
-                                ray.weight = remainingNeeded
-                                accumWeight += ray.weight
-                            } else {
-                                ray.isBlocked = true
-                            }
+                for (ray in rayBundle) {
+                    if (!ray.isBlocked) {
+                        val yMin = abs(ray.y) - ray.hy
+                        if (yMin >= apertureRadius) {
+                            // Ray tile is completely outside clear aperture
+                            ray.isBlocked = true
                         }
                     }
                 }
             }
 
-            val unblockedWeight = rayBundle.filter { !it.isBlocked }.sumOf { it.weight }
-            geometricCollectionFraction = unblockedWeight
+            geometricCollectionFraction = aperturePowerFraction(rayBundle, apertureRadius)
 
             val transmittedTopY = if (apertureRadius > 0.0) {
                 min(apertureRadius, beamRadiusAtElem)
@@ -769,7 +759,16 @@ object AnalyticalOpticsEngine {
             ee95DiameterMm = finalEE.ee95RadiusMm * 2.0,
             exitZMm = lastOpticZ,
             finalRays = unblockedRays.map { ray ->
-                OpticalRay(ray.y, ray.u, ray.y0, weight = ray.weight, isBlocked = ray.isBlocked)
+                OpticalRay(
+                    y = ray.y,
+                    u = ray.u,
+                    y0 = ray.y0,
+                    u0 = ray.u0,
+                    hy = ray.hy,
+                    hu = ray.hu,
+                    weight = ray.weight,
+                    isBlocked = ray.isBlocked
+                )
             }
         )
     }
@@ -782,8 +781,19 @@ object AnalyticalOpticsEngine {
 
         // Propagate unblocked final rays to exact target Z range
         val propagatedRays = result.finalRays.filter { !it.isBlocked }.map { ray ->
+            val absDz = abs(dz)
             val yAtZ = ray.y + ray.u * dz
-            OpticalRay(yAtZ, ray.u, ray.y0, weight = ray.weight, isBlocked = false)
+            val hyAtZ = ray.hy + ray.hu * absDz
+            OpticalRay(
+                y = yAtZ,
+                u = ray.u,
+                y0 = ray.y0,
+                u0 = ray.u0,
+                hy = hyAtZ,
+                hu = ray.hu,
+                weight = ray.weight,
+                isBlocked = false
+            )
         }
 
         val ee = calculateEncircledEnergy(propagatedRays)
@@ -822,9 +832,11 @@ object AnalyticalOpticsEngine {
     }
 
     private fun propagateRayBundleInPlace(bundle: List<OpticalRay>, dz: Double) {
+        val absDz = abs(dz)
         for (ray in bundle) {
             if (!ray.isBlocked) {
                 ray.y += ray.u * dz
+                ray.hy += ray.hu * absDz
             }
         }
     }
