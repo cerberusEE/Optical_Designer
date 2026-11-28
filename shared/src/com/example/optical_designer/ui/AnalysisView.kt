@@ -242,7 +242,7 @@ fun AnalysisView(
                         AnalysisRow(
                             label = "Output Beam Divergence",
                             value = "${NumberFormatUtil.formatToDisplay(result.outputDivergenceDeg)}°",
-                            subtitle = "FWHM 50% intensity angle",
+                            subtitle = "EE90 90% encircled energy angle",
                             modifier = Modifier.weight(1f)
                         )
                     }

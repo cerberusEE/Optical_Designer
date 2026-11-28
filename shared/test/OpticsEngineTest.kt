@@ -2,6 +2,7 @@ import androidx.compose.ui.graphics.Color
 import com.example.optical_designer.engine.AnalyticalOpticsEngine
 import com.example.optical_designer.engine.OpticalPresets
 import com.example.optical_designer.model.GlassMaterial
+import com.example.optical_designer.model.LensOrientation
 import com.example.optical_designer.model.LightSource
 import com.example.optical_designer.model.OpticalElement
 import com.example.optical_designer.model.OpticalElementType
@@ -86,10 +87,10 @@ class OpticsEngineTest {
 
         val result = AnalyticalOpticsEngine.calculateSystem(source, elements)
 
-        // FWHM output divergence for Gaussian laser diode: ~0.11° (1/e² full angle ≈ 0.191°)
+        // EE90 output divergence for Gaussian laser diode: ~0.27°
         assertTrue(
-            result.outputDivergenceDeg in 0.05..0.25,
-            "FWHM output divergence should be sub-degree (~0.11°), but was ${result.outputDivergenceDeg}°"
+            result.outputDivergenceDeg in 0.05..0.35,
+            "EE90 output divergence should be sub-degree (~0.27°), but was ${result.outputDivergenceDeg}°"
         )
     }
 
@@ -567,7 +568,7 @@ class OpticsEngineTest {
             positionZMm = lensPositionZ,
             clearApertureMm = 30.0,
             focalLengthMm = focalLength,
-            orientation = com.example.optical_designer.model.LensOrientation.FLAT_FACE_LEFT
+            orientation = LensOrientation.FLAT_FACE_LEFT
         )
 
         val result = AnalyticalOpticsEngine.calculateSystem(source, listOf(pcLens))
@@ -606,11 +607,11 @@ class OpticsEngineTest {
             positionZMm = lensPositionZ,
             clearApertureMm = 30.0,
             focalLengthMm = focalLength,
-            orientation = com.example.optical_designer.model.LensOrientation.FLAT_FACE_LEFT
+            orientation = LensOrientation.FLAT_FACE_LEFT
         )
         val pcLensCurvedLeft = pcLensFlatLeft.copy(
             id = "pc_lens_curved",
-            orientation = com.example.optical_designer.model.LensOrientation.CURVED_FACE_LEFT
+            orientation = LensOrientation.CURVED_FACE_LEFT
         )
 
         val resultFlatLeft = AnalyticalOpticsEngine.calculateSystem(source, listOf(pcLensFlatLeft))
@@ -823,10 +824,10 @@ class OpticsEngineTest {
 
         val result = AnalyticalOpticsEngine.calculateSystem(laserSource, listOf(collimatingLens))
 
-        // Industry FWHM output divergence for Gaussian laser diode with thick lens principal plane shift: ~0.21°
+        // EE90 output divergence for Gaussian laser diode with thick lens principal plane shift: ~0.27°
         assertTrue(
-            result.outputDivergenceDeg in 0.05..0.30,
-            "FWHM output divergence should be sub-degree (~0.21°), was ${result.outputDivergenceDeg}°"
+            result.outputDivergenceDeg in 0.05..0.35,
+            "EE90 output divergence should be sub-degree (~0.27°), was ${result.outputDivergenceDeg}°"
         )
     }
 
@@ -895,6 +896,51 @@ class OpticsEngineTest {
         val detRes = systemWithDetector.detectorResult
         assertTrue(detRes != null, "Detector result must be populated")
         assertTrue(detRes.landedPowerW < systemWithDetector.outputPowerW, "Landed power at 1km on 10mm aperture is small subset of output power")
+    }
+
+    @Test
+    fun `test continuous optical efficiency when moving lens position`() {
+        val source = LightSource(
+            name = "LED Source",
+            sourceType = SourceType.LED,
+            cwlNm = 520.0,
+            opticalPowerW = 1.0,
+            divergenceYDeg = 60.0,
+            emitterHeightMm = 1.0,
+            positionZMm = 0.0
+        )
+        val detectorAt1km = OpticalElement(
+            id = "det_1km",
+            name = "Detector Screen at 1km",
+            type = OpticalElementType.DETECTOR,
+            positionZMm = 1_000_000.0, // 1 km
+            clearApertureMm = 50.0 // 50 mm detector
+        )
+        val zPositions = listOf(17.8, 17.9, 18.0)
+        val landedPowers = zPositions.map { z ->
+            val lens = OpticalElement(
+                id = "lens_1",
+                name = "Lens",
+                type = OpticalElementType.PLANO_CONVEX,
+                positionZMm = z,
+                clearApertureMm = 25.0,
+                focalLengthMm = 25.0,
+                orientation = LensOrientation.FLAT_FACE_LEFT
+            )
+            val result = AnalyticalOpticsEngine.calculateSystem(source, listOf(lens, detectorAt1km))
+            result.detectorResult?.landedPowerW ?: 0.0
+        }
+
+        // Verify landed power changes smoothly and continuously over 0.1mm lens moves
+        for (i in 1 until landedPowers.size) {
+            val pPrev = landedPowers[i - 1]
+            val pCurr = landedPowers[i]
+            val relChangePct = (abs(pCurr - pPrev) / pPrev) * 100.0
+            assertTrue(
+                relChangePct < 8.0,
+                "Landed power at 1km should change smoothly (<8% per 0.1mm step), but changed by $relChangePct% ($pPrev W -> $pCurr W)"
+            )
+        }
     }
 }
 

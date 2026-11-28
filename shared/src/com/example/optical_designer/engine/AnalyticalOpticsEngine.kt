@@ -97,7 +97,7 @@ data class OpticalRay(
     var y: Double,
     var u: Double,
     val y0: Double,
-    val weight: Double = 1.0,
+    var weight: Double = 1.0,
     var isBlocked: Boolean = false
 )
 
@@ -137,10 +137,24 @@ object AnalyticalOpticsEngine {
         fun radiusAtFraction(fraction: Double): Double {
             val targetWeight = totalWeight * fraction
             var accum = 0.0
-            for ((y, _, _, weight) in sorted) {
-                accum += weight
+            for (i in sorted.indices) {
+                val r = abs(sorted[i].y)
+                accum += sorted[i].weight
                 if (accum >= targetWeight) {
-                    return abs(y)
+                    if (i > 0) {
+                        val rPrev = abs(sorted[i - 1].y)
+                        val accumPrev = accum - sorted[i].weight
+                        val dWeight = sorted[i].weight
+                        if (dWeight > 1e-12) {
+                            val t = (targetWeight - accumPrev) / dWeight
+                            return rPrev + t * (r - rPrev)
+                        }
+                    } else {
+                        if (sorted[0].weight > 1e-12) {
+                            return r * (targetWeight / sorted[0].weight)
+                        }
+                    }
+                    return r
                 }
             }
             return abs(sorted.last().y)
@@ -242,33 +256,80 @@ object AnalyticalOpticsEngine {
     }
 
     /**
-     * Exact piecewise-linear sub-bin ray interpolation for aperture power collection.
-     * Conserves energy strictly while eliminating discretization quantization artifacts.
+     * Continuous cumulative energy approximation for detector screen / aperture power collection.
+     * Step 1: Sort detector rays by radius abs(ray.y)
+     * Step 2: Build cumulative power table (radius, cumulativePower) starting strictly at origin (0, 0)
+     * Step 3: Continuous central density integration (P ~ r^2) for sub-grid apertures, piecewise linear beyond
+     * Step 4: Used to compute detector efficiency, encircled power, and spillover loss.
+     * Conserves energy strictly without artificial power creation or quantization artifacts.
      */
     private fun aperturePowerFraction(
         rays: List<OpticalRay>,
         radiusMm: Double
     ): Double {
-        val sorted = rays.filter { !it.isBlocked }.sortedBy { abs(it.y) }
-        var power = 0.0
+        val unblocked = rays.filter { !it.isBlocked }
+        if (unblocked.isEmpty() || radiusMm <= 0.0) return 0.0
 
-        for (i in sorted.indices) {
-            val r = abs(sorted[i].y)
-            if (r <= radiusMm) {
-                power += sorted[i].weight
-            } else {
-                if (i > 0) {
-                    val r0 = abs(sorted[i - 1].y)
-                    val dr = r - r0
-                    if (dr > 1e-12) {
-                        val t = ((radiusMm - r0) / dr).coerceIn(0.0, 1.0)
-                        power += sorted[i].weight * t
-                    }
+        // Step 1: Sort detector rays by radius
+        val sorted = unblocked.sortedBy { abs(it.y) }
+
+        // Step 2: Build cumulative power table with distinct sample radii starting at origin (0, 0)
+        val distinctRadii = mutableListOf<Double>()
+        val cumPower = mutableListOf<Double>()
+
+        // Origin point (0, 0) ensures C(0) = 0.0 for continuous energy conservation
+        distinctRadii.add(0.0)
+        cumPower.add(0.0)
+
+        var accum = 0.0
+        for (ray in sorted) {
+            val r = abs(ray.y)
+            accum += ray.weight
+            if (r > 1e-12) {
+                if (distinctRadii.size > 1 && abs(r - distinctRadii.last()) < 1e-12) {
+                    cumPower[cumPower.lastIndex] = accum
+                } else {
+                    distinctRadii.add(r)
+                    cumPower.add(accum)
                 }
-                break
             }
         }
-        return power
+
+        if (distinctRadii.size == 1) {
+            return accum
+        }
+
+        // Step 3: Interpolation
+        if (radiusMm >= distinctRadii.last()) {
+            return cumPower.last()
+        }
+
+        // Adaptive sub-grid smoothing core: scale smooth index with ray density (5% of unblocked rays, min 10)
+        val smoothIndex = maxOf(10, (distinctRadii.lastIndex * 0.05).toInt()).coerceAtMost(distinctRadii.lastIndex)
+        val rSmooth = distinctRadii[smoothIndex]
+
+        if (radiusMm <= rSmooth && rSmooth > 1e-12) {
+            val ratio = (radiusMm / rSmooth).coerceIn(0.0, 1.0)
+            return cumPower[smoothIndex] * ratio * ratio
+        }
+
+        // Piecewise linear interpolation for radii spanning well-sampled ray regions
+        for (i in 1 until distinctRadii.size) {
+            if (radiusMm <= distinctRadii[i]) {
+                val rPrev = distinctRadii[i - 1]
+                val rNext = distinctRadii[i]
+                val pPrev = cumPower[i - 1]
+                val pNext = cumPower[i]
+                val dr = rNext - rPrev
+                return if (dr > 1e-12) {
+                    pPrev + (pNext - pPrev) * ((radiusMm - rPrev) / dr)
+                } else {
+                    pNext
+                }
+            }
+        }
+
+        return cumPower.last()
     }
 
     /**
@@ -285,10 +346,10 @@ object AnalyticalOpticsEngine {
         var accum = 0.0
         val target = totalWeight * 0.90
 
-        for (ray in sorted) {
-            accum += ray.weight
+        for ((_, u, _, weight) in sorted) {
+            accum += weight
             if (accum >= target) {
-                val halfAngleRad = abs(atan(ray.u))
+                val halfAngleRad = abs(atan(u))
                 return (2.0 * halfAngleRad * 180.0 / kotlin.math.PI).coerceAtLeast(0.0)
             }
         }
@@ -334,9 +395,9 @@ object AnalyticalOpticsEngine {
             else -> 51
         }
         val uSampleCount = when (source.sourceType) {
-            com.example.optical_designer.model.SourceType.COLLIMATED -> 161
-            com.example.optical_designer.model.SourceType.LASER_DIODE -> 161
-            else -> 101
+            com.example.optical_designer.model.SourceType.COLLIMATED -> 321
+            com.example.optical_designer.model.SourceType.LASER_DIODE -> 321
+            else -> 201
         }
         val deltaTheta = if (uSampleCount > 1) (2.0 * divHalfRad) / (uSampleCount - 1) else 0.0
 
@@ -509,9 +570,24 @@ object AnalyticalOpticsEngine {
             val beamRadiusAtElem = getTopUnblockedRadius(rayBundle, apertureRadius)
 
             if (apertureRadius > 0.0) {
-                for (ray in rayBundle) {
-                    if (!ray.isBlocked && abs(ray.y) > apertureRadius) {
-                        ray.isBlocked = true
+                val unblockedBefore = rayBundle.filter { !it.isBlocked }.sortedBy { abs(it.y) }
+                if (unblockedBefore.isNotEmpty()) {
+                    val targetTransmittedWeight = aperturePowerFraction(unblockedBefore, apertureRadius)
+
+                    var accumWeight = 0.0
+                    for (ray in unblockedBefore) {
+                        val r = abs(ray.y)
+                        if (r <= apertureRadius) {
+                            accumWeight += ray.weight
+                        } else {
+                            val remainingNeeded = max(0.0, targetTransmittedWeight - accumWeight)
+                            if (remainingNeeded > 1e-12 && ray.weight > 1e-12) {
+                                ray.weight = remainingNeeded
+                                accumWeight += ray.weight
+                            } else {
+                                ray.isBlocked = true
+                            }
+                        }
                     }
                 }
             }
