@@ -148,7 +148,6 @@ data class LightSource(
 enum class OpticalElementType(val displayName: String) {
     PLANO_CONVEX("Plano-Convex Lens"),
     BICONVEX("Biconvex Lens"),
-    PARABOLIC_MIRROR("Parabolic Mirror"),
     APERTURE_STOP("Aperture Stop / Iris"),
     DETECTOR("Detector Screen")
 }
@@ -193,7 +192,6 @@ data class OpticalElement(
         get() {
             if (!enabled) return 1.0
             if (type == OpticalElementType.DETECTOR || type == OpticalElementType.APERTURE_STOP) return 1.0
-            if (type == OpticalElementType.PARABOLIC_MIRROR) return 0.95
             if (isCoated) return (customTransmissionPct / 100.0).coerceIn(0.0, 1.0)
 
             val surfaceLoss = (1.0 - material.surfaceReflectance * 2.0).coerceIn(0.0, 1.0)
@@ -235,7 +233,6 @@ fun calculateLensThickness(
                 (2.0 * sag + minEdgeThicknessMm).coerceIn(1.0, 100.0)
             }
         }
-        OpticalElementType.PARABOLIC_MIRROR -> 5.0
         OpticalElementType.APERTURE_STOP -> 1.0
         OpticalElementType.DETECTOR -> 1.0
     }

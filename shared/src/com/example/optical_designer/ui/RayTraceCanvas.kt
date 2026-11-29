@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -76,7 +77,7 @@ fun RayTraceView(
     var offsetX by remember { mutableStateOf(80f) }
     var offsetY by remember { mutableStateOf(0f) }
 
-    var selectedElementId by remember { mutableStateOf<String?>(null) }
+    var selectedElementId by rememberSaveable { mutableStateOf<String?>(null) }
     var sliderPosition by remember { mutableFloatStateOf(0f) }
 
     val selectedElement = elements.firstOrNull { it.id == selectedElementId }
@@ -96,17 +97,20 @@ fun RayTraceView(
 
                     val pos = currentSliderPosition
                     if (pos != 0f) {
-                        val speedMmPerSec = pos.toDouble() * 10.0
-                        val deltaZ = speedMmPerSec * dtSec
-
                         val elemList = currentElements
                         val currentElem = elemList.firstOrNull { it.id == selectedElementId }
-                        if (currentElem != null && abs(deltaZ) > 1e-6) {
-                            val newZ = max(0.0, currentElem.positionZMm + deltaZ)
-                            val updated = elemList.map {
-                                if (it.id == selectedElementId) it.copy(positionZMm = newZ) else it
+                        if (currentElem != null) {
+                            val baseZ = max(currentElem.positionZMm, 1.0)
+                            val speedMmPerSec = pos.toDouble() * 0.20 * baseZ
+                            val deltaZ = speedMmPerSec * dtSec
+
+                            if (abs(deltaZ) > 1e-6) {
+                                val newZ = max(0.0, currentElem.positionZMm + deltaZ)
+                                val updated = elemList.map {
+                                    if (it.id == selectedElementId) it.copy(positionZMm = newZ) else it
+                                }
+                                currentOnElementsChange(updated)
                             }
-                            currentOnElementsChange(updated)
                         }
                     }
                 }
@@ -483,22 +487,27 @@ fun RayTraceView(
                             )
                         }
 
-                        // Velocity status feedback label (-10 mm/s to +10 mm/s)
+                        // Velocity status feedback label (-20%/s to +20%/s of current position)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "-10 mm/s",
+                                text = "-20%/s",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontSize = 10.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                             )
                             Text(
                                 text = if (sliderPosition != 0f) {
-                                    "Velocity: ${NumberFormatUtil.formatToDisplay(sliderPosition * 10.0, 1)} mm/s"
+                                    val percent = sliderPosition * 20.0
+                                    val baseZ = max(elem.positionZMm, 1.0)
+                                    val speedMmPerSec = sliderPosition * 0.20 * baseZ
+                                    val speedFormatted = NumberFormatUtil.formatToDisplay(abs(speedMmPerSec), 1)
+                                    val signStr = if (sliderPosition > 0) "+" else "-"
+                                    "Velocity: $signStr${NumberFormatUtil.formatToDisplay(abs(percent), 1)}%/s ($signStr$speedFormatted mm/s)"
                                 } else {
-                                    "Hold slider left/right to move • Snap 0 mm/s (Stopped)"
+                                    "Hold slider left/right to move • Snap 0%/s (Stopped)"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 fontSize = 10.sp,
@@ -506,7 +515,7 @@ fun RayTraceView(
                                 color = if (sliderPosition != 0f) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "+10 mm/s",
+                                text = "+20%/s",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontSize = 10.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
@@ -637,24 +646,6 @@ private fun DrawScope.drawOpticalElement(
 
             drawPath(path = path, color = glassFillColor)
             drawPath(path = path, color = glassStrokeColor, style = Stroke(width = 2f))
-        }
-
-        OpticalElementType.PARABOLIC_MIRROR -> {
-            val path = Path()
-            val controlZ = zX - thickness
-
-            path.moveTo(zX, centerY - apertureHalf)
-            path.quadraticTo(
-                controlZ, centerY,
-                zX, centerY + apertureHalf
-            )
-
-            val mirrorColor = if (isDarkTheme) Color(0xFFE0E0E0) else Color(0xFF37474F)
-            drawPath(
-                path = path,
-                color = mirrorColor,
-                style = Stroke(width = 4f)
-            )
         }
 
         OpticalElementType.APERTURE_STOP -> {

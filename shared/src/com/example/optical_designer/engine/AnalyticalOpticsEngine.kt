@@ -265,7 +265,6 @@ object AnalyticalOpticsEngine {
                     )
                 }
             }
-            OpticalElementType.PARABOLIC_MIRROR,
             OpticalElementType.APERTURE_STOP,
             OpticalElementType.DETECTOR -> {
                 LensPrescription(
@@ -749,29 +748,6 @@ object AnalyticalOpticsEngine {
 
                     currentZ = zBack
                 }
-                OpticalElementType.PARABOLIC_MIRROR -> {
-                    val f = elem.focalLengthMm
-                    if (f != 0.0) {
-                        for (ray in rayBundle) {
-                            if (!ray.isBlocked) {
-                                ray.u -= (ray.y / f)
-                            }
-                        }
-                    }
-                    fresnelTransmissionFraction *= elem.effectiveTransmissionFraction
-
-                    val unblocked = rayBundle.filter { !it.isBlocked }
-                    if (unblocked.isNotEmpty()) {
-                        val sumYU = unblocked.sumOf { it.weight * it.y * it.u }
-                        val sumU2 = unblocked.sumOf { it.weight * it.u * it.u }
-                        if (sumU2 > 1e-12 && sumYU < 0.0) {
-                            val dzWaist = -sumYU / sumU2
-                            if (dzWaist > 0.0) {
-                                lastWaistZMm = currentZ + dzWaist
-                            }
-                        }
-                    }
-                }
                 OpticalElementType.APERTURE_STOP -> {
                     // Pure aperture stop
                 }
@@ -1048,16 +1024,10 @@ object AnalyticalOpticsEngine {
             rayY += rayU * dz
             currentZ = zFront
 
-            if (elem.type == OpticalElementType.PARABOLIC_MIRROR) {
-                val f = elem.focalLengthMm
-                if (f != 0.0) {
-                    rayU -= rayY / f
-                }
-            } else {
-                val presc = getLensPrescription(elem)
+            val presc = getLensPrescription(elem)
 
-                // Refraction at Surface 1
-                if (presc.r1.isInfinite()) {
+            // Refraction at Surface 1
+            if (presc.r1.isInfinite()) {
                     rayU /= presc.nGlass
                 } else {
                     val powerCoeff = (presc.nGlass - 1.0) / (presc.nGlass * presc.r1)
@@ -1106,7 +1076,6 @@ object AnalyticalOpticsEngine {
                     }
                 }
             }
-        }
 
         if (rayU < 0.0) {
             val dzToFocus = -rayY / rayU

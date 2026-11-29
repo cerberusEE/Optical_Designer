@@ -12,9 +12,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -69,7 +69,7 @@ fun ProjectManagerDialog(
         Card(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
-                .fillMaxHeight(0.85f)
+                .fillMaxHeight(0.90f)
                 .padding(16.dp),
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(
@@ -80,7 +80,8 @@ fun ProjectManagerDialog(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(20.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp)
             ) {
                 // Header
                 Row(
@@ -180,7 +181,7 @@ fun ProjectManagerDialog(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // Content View based on selected tab
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Box(modifier = Modifier.fillMaxWidth()) {
                     when (selectedTab) {
                         0 -> SavedProjectsTab(
                             savedProjects = savedProjects,
@@ -222,7 +223,7 @@ private fun SavedProjectsTab(
     onDelete: (String) -> Unit,
     onNewProject: () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -248,8 +249,8 @@ private fun SavedProjectsTab(
         if (savedProjects.isEmpty()) {
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(32.dp),
+                    .fillMaxWidth()
+                    .padding(24.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -267,11 +268,11 @@ private fun SavedProjectsTab(
                 }
             }
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+            Column(
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(savedProjects, key = { it.id }) { project ->
+                savedProjects.forEach { project ->
                     val isCurrent = project.id == currentProjectId
                     Card(
                         modifier = Modifier
@@ -340,7 +341,7 @@ private fun SavedProjectsTab(
 private fun PresetsTab(
     onSelectPreset: (OpticalPreset) -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = "Start from a Preset Template",
             style = MaterialTheme.typography.titleMedium,
@@ -348,11 +349,11 @@ private fun PresetsTab(
         )
         Spacer(modifier = Modifier.height(10.dp))
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+        Column(
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(OpticalPresets.ALL_PRESETS) { preset ->
+            OpticalPresets.ALL_PRESETS.forEach { preset ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),

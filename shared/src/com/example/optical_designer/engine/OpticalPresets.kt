@@ -46,7 +46,7 @@ object OpticalPresets {
 
     val LED_COLLIMATOR_2 = OpticalPreset(
         name = "Led collimator 2",
-        description = "Green 1x1 mm LED collimated by a 25 mm Plano-Convex lens at 25 mm.",
+        description = "Green 1x1 mm LED collimated by a 25 mm Plano-Convex lens at 25 mm (Flat face left).",
         source = LightSource(
             name = "520nm Green LED",
             sourceType = SourceType.LED,
