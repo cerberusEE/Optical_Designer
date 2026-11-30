@@ -209,7 +209,7 @@ fun RayTraceView(
                             val apertureHalf = (elem.clearApertureMm.toFloat() / 2f) * scale
                             val thickness = (elem.thicknessMm.toFloat() * scale).coerceAtLeast(6f)
 
-                            val leftZ = if (elem.type == OpticalElementType.PLANO_CONVEX) zX else zX - thickness / 2f
+                            val leftZ = if (elem.type == OpticalElementType.PLANO_CONVEX || elem.type == OpticalElementType.PLANO_CONCAVE) zX else zX - thickness / 2f
                             val rightZ = leftZ + thickness
 
                             val touchPadding = 20f
@@ -571,8 +571,8 @@ private fun DrawScope.drawOpticalElement(
 
     if (isSelected) {
         val pad = 6f
-        val leftBound = if (elem.type == OpticalElementType.PLANO_CONVEX) zX - pad else zX - thickness / 2f - pad
-        val rightBound = if (elem.type == OpticalElementType.PLANO_CONVEX) zX + thickness + pad else zX + thickness / 2f + pad
+        val leftBound = if (elem.type == OpticalElementType.PLANO_CONVEX || elem.type == OpticalElementType.PLANO_CONCAVE) zX - pad else zX - thickness / 2f - pad
+        val rightBound = if (elem.type == OpticalElementType.PLANO_CONVEX || elem.type == OpticalElementType.PLANO_CONCAVE) zX + thickness + pad else zX + thickness / 2f + pad
         val topBound = centerY - apertureHalf - pad
         val bottomBound = centerY + apertureHalf + pad
 
@@ -620,6 +620,39 @@ private fun DrawScope.drawOpticalElement(
                 path.quadraticTo(
                     controlZ, centerY,
                     edgeZ, centerY - apertureHalf
+                )
+                path.close()
+            }
+
+            drawPath(path = path, color = glassFillColor)
+            drawPath(path = path, color = glassStrokeColor, style = Stroke(width = 2f))
+        }
+
+        OpticalElementType.PLANO_CONCAVE -> {
+            val path = Path()
+            val minThickness = 2f * scale
+            val sag = (thickness - minThickness).coerceAtLeast(2f)
+
+            if (elem.orientation == com.example.optical_designer.model.LensOrientation.CURVED_FACE_LEFT) {
+                val centerApexZ = zX + sag
+
+                path.moveTo(zX + thickness, centerY - apertureHalf)
+                path.lineTo(zX + thickness, centerY + apertureHalf)
+                path.lineTo(zX, centerY + apertureHalf)
+                path.quadraticTo(
+                    centerApexZ, centerY,
+                    zX, centerY - apertureHalf
+                )
+                path.close()
+            } else {
+                val centerApexZ = zX + thickness - sag
+
+                path.moveTo(zX, centerY - apertureHalf)
+                path.lineTo(zX, centerY + apertureHalf)
+                path.lineTo(zX + thickness, centerY + apertureHalf)
+                path.quadraticTo(
+                    centerApexZ, centerY,
+                    zX + thickness, centerY - apertureHalf
                 )
                 path.close()
             }

@@ -205,7 +205,8 @@ object AnalyticalOpticsEngine {
         val thickness = elem.thicknessMm
 
         return when (elem.type) {
-            OpticalElementType.PLANO_CONVEX -> {
+            OpticalElementType.PLANO_CONVEX,
+            OpticalElementType.PLANO_CONCAVE -> {
                 val r = fAbs * (nd - 1.0)
                 if (f >= 0.0) {
                     if (elem.orientation == com.example.optical_designer.model.LensOrientation.CURVED_FACE_LEFT) {
@@ -586,12 +587,12 @@ object AnalyticalOpticsEngine {
         for (elem in activeElements) {
             val thickness = elem.thicknessMm
             val zElem = elem.positionZMm
-            val zFront = if (elem.type == OpticalElementType.PLANO_CONVEX) {
+            val zFront = if (elem.type == OpticalElementType.PLANO_CONVEX || elem.type == OpticalElementType.PLANO_CONCAVE) {
                 max(currentZ, zElem)
             } else {
                 max(currentZ, zElem - thickness / 2.0)
             }
-            val zBack = if (elem.type == OpticalElementType.PLANO_CONVEX) {
+            val zBack = if (elem.type == OpticalElementType.PLANO_CONVEX || elem.type == OpticalElementType.PLANO_CONCAVE) {
                 max(zFront + 0.01, zElem + thickness)
             } else {
                 max(zFront + 0.01, zElem + thickness / 2.0)
@@ -701,6 +702,7 @@ object AnalyticalOpticsEngine {
             // 4. Matrix ABCD Refraction and Thickness Propagation
             when (elem.type) {
                 OpticalElementType.PLANO_CONVEX,
+                OpticalElementType.PLANO_CONCAVE,
                 OpticalElementType.BICONVEX -> {
                     val presc = getLensPrescription(elem)
 
@@ -760,7 +762,7 @@ object AnalyticalOpticsEngine {
         // 5. Free-space propagation past final element to viewport boundary
         if (detectorAnalysisResult == null) {
             val maxElementZ = activeElements.maxOfOrNull {
-                if (it.type == OpticalElementType.PLANO_CONVEX) {
+                if (it.type == OpticalElementType.PLANO_CONVEX || it.type == OpticalElementType.PLANO_CONCAVE) {
                     it.positionZMm + it.thicknessMm
                 } else {
                     it.positionZMm + it.thicknessMm / 2.0
@@ -817,7 +819,7 @@ object AnalyticalOpticsEngine {
 
         val finalEE = calculateEncircledEnergy(rayBundle)
         val lastOpticZ = activeElements.lastOrNull { it.type != OpticalElementType.DETECTOR }?.let {
-            if (it.type == OpticalElementType.PLANO_CONVEX) it.positionZMm + it.thicknessMm else it.positionZMm + it.thicknessMm / 2.0
+            if (it.type == OpticalElementType.PLANO_CONVEX || it.type == OpticalElementType.PLANO_CONCAVE) it.positionZMm + it.thicknessMm else it.positionZMm + it.thicknessMm / 2.0
         } ?: 0.0
 
         return AnalyticalOpticsResult(
@@ -1013,7 +1015,7 @@ object AnalyticalOpticsEngine {
         for (elem in lensElements) {
             val thickness = elem.thicknessMm
             val zElem = elem.positionZMm
-            val zFront = if (elem.type == OpticalElementType.PLANO_CONVEX) {
+            val zFront = if (elem.type == OpticalElementType.PLANO_CONVEX || elem.type == OpticalElementType.PLANO_CONCAVE) {
                 max(currentZ, zElem)
             } else {
                 max(currentZ, zElem - thickness / 2.0)

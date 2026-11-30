@@ -147,6 +147,7 @@ data class LightSource(
 
 enum class OpticalElementType(val displayName: String) {
     PLANO_CONVEX("Plano-Convex Lens"),
+    PLANO_CONCAVE("Plano-Concave Lens"),
     BICONVEX("Biconvex Lens"),
     APERTURE_STOP("Aperture Stop / Iris"),
     DETECTOR("Detector Screen")
@@ -209,12 +210,22 @@ fun calculateLensThickness(
     clearApertureMm: Double,
     nd: Double
 ): Double {
-    val minEdgeThicknessMm = 1.5
+    val minEdgeThicknessMm = 2.0
     val y = clearApertureMm / 2.0
 
     return when (type) {
         OpticalElementType.PLANO_CONVEX -> {
             if (focalLengthMm <= 0.0 || nd <= 1.0) {
+                minEdgeThicknessMm
+            } else {
+                val r = abs(focalLengthMm) * (nd - 1.0)
+                val effectiveR = max(r, y * 1.001)
+                val sag = effectiveR - sqrt(effectiveR * effectiveR - y * y)
+                (sag + minEdgeThicknessMm).coerceIn(1.0, 100.0)
+            }
+        }
+        OpticalElementType.PLANO_CONCAVE -> {
+            if (focalLengthMm == 0.0 || nd <= 1.0) {
                 minEdgeThicknessMm
             } else {
                 val r = abs(focalLengthMm) * (nd - 1.0)

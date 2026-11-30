@@ -9,6 +9,7 @@ import com.example.optical_designer.model.OpticalElementType
 import com.example.optical_designer.model.SourceType
 import com.example.optical_designer.model.Wavelength
 import kotlin.math.abs
+import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -501,6 +502,34 @@ class OpticsEngineTest {
         // Output divergence should be reduced by 3x (~0.1°).
         assertTrue(result.outputDivergenceDeg < 0.2, "Galilean expander should reduce divergence to <0.2°, was ${result.outputDivergenceDeg}°")
         assertTrue(result.opticalEfficiencyPct > 80.0, "Galilean expander should maintain high efficiency (>80%)")
+    }
+
+    @Test
+    fun `test plano-concave lens with negative focal length diverges collimated beam`() {
+        val source = LightSource(
+            name = "Collimated Laser",
+            sourceType = SourceType.COLLIMATED,
+            cwlNm = 632.8,
+            divergenceYDeg = 0.0,
+            emitterHeightMm = 2.0,
+            positionZMm = 0.0
+        )
+        val pcLens = OpticalElement(
+            id = "pc_neg",
+            name = "Plano-Concave Lens",
+            type = OpticalElementType.PLANO_CONCAVE,
+            positionZMm = 20.0,
+            clearApertureMm = 25.0,
+            focalLengthMm = -50.0,
+            orientation = LensOrientation.FLAT_FACE_LEFT
+        )
+
+        val result = AnalyticalOpticsEngine.calculateSystem(source, listOf(pcLens))
+
+        assertTrue(
+            result.outputDivergenceDeg > 1.0,
+            "Plano-concave lens with negative focal length should diverge collimated beam, output divergence was ${result.outputDivergenceDeg}°"
+        )
     }
 
     @Test
@@ -998,6 +1027,180 @@ class OpticsEngineTest {
         // Verify minimum divergence occurs at the infinity BFL (~17.7mm)
         assertEquals(17.7, minDivZ, 0.3, "Minimum divergence should be at ~17.7mm BFL")
         assertEquals(17.7, maxPowerZ, 0.3, "Maximum landed power at 1km should occur near ~18.0mm conjugate focus")
+    }
+
+    @Test
+    fun `test Thorlabs LC1259 planoconcave lens specifications`() {
+        val clearAperture = 25.0
+        val focalLength = -49.9
+        val centerThickness = 3.5
+        val material = GlassMaterial.N_BK7
+
+        val lens = OpticalElement(
+            id = "lc1259",
+            name = "Thorlabs LC1259",
+            type = OpticalElementType.PLANO_CONCAVE,
+            positionZMm = 100.0,
+            clearApertureMm = clearAperture,
+            focalLengthMm = focalLength,
+            explicitThicknessMm = centerThickness,
+            material = material,
+            orientation = LensOrientation.FLAT_FACE_LEFT
+        )
+
+        // 1. Radius of Curvature R = |f| * (nd - 1)
+        val radiusOfCurvature = abs(lens.focalLengthMm) * (lens.material.nd - 1.0)
+        assertEquals(25.7, radiusOfCurvature, 0.1, "Radius of curvature for LC1259 should be ~25.7 mm")
+
+        // 2. Edge Thickness = Center Thickness + Sagitta
+        val y = clearAperture / 2.0
+        val sag = radiusOfCurvature - sqrt(radiusOfCurvature * radiusOfCurvature - y * y)
+        val calculatedEdgeThickness = centerThickness + sag
+        assertEquals(6.7, calculatedEdgeThickness, 0.1, "Edge thickness for LC1259 should be ~6.7 mm")
+
+        // 3. Back Focal Length BFL = f - Tc / nd
+        val calculatedBfl = focalLength - centerThickness / material.nd
+        assertEquals(-52.2, calculatedBfl, 0.1, "Back focal length for LC1259 should be ~-52.2 mm")
+    }
+
+    @Test
+    fun `test Thorlabs LC1258 planoconcave lens specifications`() {
+        val clearAperture = 25.0
+        val focalLength = -74.9
+        val centerThickness = 3.5
+        val material = GlassMaterial.N_BK7
+
+        val lens = OpticalElement(
+            id = "lc1258",
+            name = "Thorlabs LC1258",
+            type = OpticalElementType.PLANO_CONCAVE,
+            positionZMm = 100.0,
+            clearApertureMm = clearAperture,
+            focalLengthMm = focalLength,
+            explicitThicknessMm = centerThickness,
+            material = material,
+            orientation = LensOrientation.FLAT_FACE_LEFT
+        )
+
+        // 1. Radius of Curvature
+        val radiusOfCurvature = abs(lens.focalLengthMm) * (lens.material.nd - 1.0)
+        assertEquals(38.6, radiusOfCurvature, 0.2, "Radius of curvature for LC1258 should be ~38.6 mm")
+
+        // 2. Edge Thickness
+        val y = clearAperture / 2.0
+        val sag = radiusOfCurvature - sqrt(radiusOfCurvature * radiusOfCurvature - y * y)
+        val calculatedEdgeThickness = centerThickness + sag
+        assertEquals(5.6, calculatedEdgeThickness, 0.1, "Edge thickness for LC1258 should be ~5.6 mm")
+
+        // 3. Back Focal Length BFL
+        val calculatedBfl = focalLength - centerThickness / material.nd
+        assertEquals(-77.3, calculatedBfl, 0.2, "Back focal length for LC1258 should be ~-77.3 mm")
+    }
+
+    @Test
+    fun `test Thorlabs LC1254 planoconcave lens specifications`() {
+        val clearAperture = 25.0
+        val focalLength = -100.0
+        val centerThickness = 4.0
+        val material = GlassMaterial.N_BK7
+
+        val lens = OpticalElement(
+            id = "lc1254",
+            name = "Thorlabs LC1254",
+            type = OpticalElementType.PLANO_CONCAVE,
+            positionZMm = 100.0,
+            clearApertureMm = clearAperture,
+            focalLengthMm = focalLength,
+            explicitThicknessMm = centerThickness,
+            material = material,
+            orientation = LensOrientation.FLAT_FACE_LEFT
+        )
+
+        // 1. Radius of Curvature
+        val radiusOfCurvature = abs(lens.focalLengthMm) * (lens.material.nd - 1.0)
+        assertEquals(51.5, radiusOfCurvature, 0.2, "Radius of curvature for LC1254 should be ~51.5 mm")
+
+        // 2. Edge Thickness
+        val y = clearAperture / 2.0
+        val sag = radiusOfCurvature - sqrt(radiusOfCurvature * radiusOfCurvature - y * y)
+        val calculatedEdgeThickness = centerThickness + sag
+        assertEquals(5.5, calculatedEdgeThickness, 0.1, "Edge thickness for LC1254 should be ~5.5 mm")
+
+        // 3. Back Focal Length BFL
+        val calculatedBfl = focalLength - centerThickness / material.nd
+        assertEquals(-102.6, calculatedBfl, 0.1, "Back focal length for LC1254 should be ~-102.6 mm")
+    }
+
+    private data class ThorlabsBiconvexSpec(
+        val itemNumber: String,
+        val focalLengthMm: Double,
+        val expectedRadiusMm: Double,
+        val centerThicknessMm: Double,
+        val expectedEdgeThicknessMm: Double,
+        val expectedBflMm: Double
+    )
+
+    @Test
+    fun `test Thorlabs biconvex lenses catalog specifications`() {
+        val diameter = 25.4 // 1 inch diameter
+        val apertureRadius = diameter / 2.0
+        val material = GlassMaterial.N_BK7 // nd = 1.5168
+
+        val catalog = listOf(
+            ThorlabsBiconvexSpec("LB1761", 25.4, 24.5, 9.0, 1.9, 22.2),
+            ThorlabsBiconvexSpec("LB1757", 30.0, 29.5, 7.7, 2.0, 27.3),
+            ThorlabsBiconvexSpec("LB1811", 35.0, 34.9, 6.8, 2.0, 32.7),
+            ThorlabsBiconvexSpec("LB1027", 40.0, 40.1, 6.1, 2.0, 37.9),
+            ThorlabsBiconvexSpec("LB1471", 50.0, 50.6, 5.2, 2.0, 48.2),
+            ThorlabsBiconvexSpec("LB1596", 60.0, 61.0, 4.7, 2.0, 58.4),
+            ThorlabsBiconvexSpec("LB1901", 75.0, 76.6, 4.1, 2.0, 73.6),
+            ThorlabsBiconvexSpec("LB1676", 100.0, 102.4, 3.6, 2.0, 98.8),
+            ThorlabsBiconvexSpec("LB1904", 125.0, 128.2, 3.3, 2.0, 123.9),
+            ThorlabsBiconvexSpec("LB1437", 150.0, 154.0, 3.1, 2.0, 149.0),
+            ThorlabsBiconvexSpec("LB1294", 175.0, 179.8, 2.9, 2.0, 174.0),
+            ThorlabsBiconvexSpec("LB1945", 200.0, 205.6, 2.8, 2.0, 199.1),
+            ThorlabsBiconvexSpec("LB1056", 250.0, 257.1, 2.6, 2.0, 249.1),
+            ThorlabsBiconvexSpec("LB1779", 300.0, 308.6, 2.5, 2.0, 299.2),
+            ThorlabsBiconvexSpec("LB1391", 400.0, 411.7, 2.4, 2.0, 399.2),
+            ThorlabsBiconvexSpec("LB1869", 500.0, 514.7, 2.3, 2.0, 499.2),
+            ThorlabsBiconvexSpec("LB1475", 750.0, 772.2, 2.2, 2.0, 749.3),
+            ThorlabsBiconvexSpec("LB1409", 1000.0, 1029.8, 2.2, 2.0, 999.3)
+        )
+
+        for (spec in catalog) {
+            val lens = OpticalElement(
+                id = spec.itemNumber,
+                name = "Thorlabs ${spec.itemNumber}",
+                type = OpticalElementType.BICONVEX,
+                positionZMm = 100.0,
+                clearApertureMm = diameter,
+                focalLengthMm = spec.focalLengthMm,
+                explicitThicknessMm = spec.centerThicknessMm,
+                material = material
+            )
+
+            // Verify center thickness property
+            assertEquals(spec.centerThicknessMm, lens.thicknessMm, 0.01)
+
+            // 1. Edge Thickness Te = Tc - 2 * Sag where Sag = r - sqrt(r^2 - y^2)
+            val r = spec.expectedRadiusMm
+            val sag = r - sqrt(r * r - apertureRadius * apertureRadius)
+            val calculatedEdgeThickness = spec.centerThicknessMm - 2.0 * sag
+
+            assertEquals(
+                spec.expectedEdgeThicknessMm, calculatedEdgeThickness, 0.15,
+                "Edge thickness for ${spec.itemNumber} (f=${spec.focalLengthMm}mm) should match Thorlabs spec"
+            )
+
+            // 2. Back Focal Length BFL = f - (n - 1) * f * Tc / (n * r)
+            val n = material.nd
+            val calculatedBfl = spec.focalLengthMm - (n - 1.0) * spec.focalLengthMm * spec.centerThicknessMm / (n * r)
+
+            assertEquals(
+                spec.expectedBflMm, calculatedBfl, 0.2,
+                "Back focal length for ${spec.itemNumber} (f=${spec.focalLengthMm}mm) should match Thorlabs spec"
+            )
+        }
     }
 }
 

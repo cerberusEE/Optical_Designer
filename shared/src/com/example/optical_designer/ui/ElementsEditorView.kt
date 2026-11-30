@@ -792,6 +792,7 @@ private fun createDefaultElement(type: OpticalElementType): OpticalElement {
     val id = "elem_${(1000..9999).random()}"
     return when (type) {
         OpticalElementType.PLANO_CONVEX -> OpticalElement(id, "Plano-Convex Lens", type, 60.0, 30.0, 50.0)
+        OpticalElementType.PLANO_CONCAVE -> OpticalElement(id, "Plano-Concave Lens", type, 60.0, 30.0, -50.0)
         OpticalElementType.BICONVEX -> OpticalElement(id, "Biconvex Lens", type, 60.0, 30.0, 50.0)
         OpticalElementType.APERTURE_STOP -> OpticalElement(id, "Iris Aperture", type, 40.0, 15.0, 0.0)
         OpticalElementType.DETECTOR -> OpticalElement(id, "Detector Screen", type, 180.0, 50.0, 0.0)
