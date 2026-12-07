@@ -1,6 +1,5 @@
 package com.example.optical_designer.ui
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -109,7 +108,6 @@ fun ElementsEditorView(
     onSourceChange: (LightSource) -> Unit,
     elements: List<OpticalElement>,
     onElementsChange: (List<OpticalElement>) -> Unit,
-    onSelectPreset: (OpticalPreset) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showSourceDialog by remember { mutableStateOf(false) }
@@ -123,33 +121,6 @@ fun ElementsEditorView(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // --- Presets Quick Picker Row ---
-            item {
-                Column {
-                    Text(
-                        text = "Quick Presets",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(bottom = 6.dp)
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        for (preset in OpticalPresets.ALL_PRESETS) {
-                            FilterChip(
-                                selected = false,
-                                onClick = { onSelectPreset(preset) },
-                                label = { Text(preset.name, fontSize = 13.sp) }
-                            )
-                        }
-                    }
-                }
-            }
-
             // --- Light Source Card ---
             item {
                 Card(
@@ -165,18 +136,23 @@ fun ElementsEditorView(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = source.name,
                                     style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "${NumberFormatUtil.formatPower(source.opticalPowerW)} • ${source.sourceType.displayName} • ${NumberFormatUtil.formatToDisplay(source.cwlNm)}nm",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                 )
                             }
+                            Spacer(modifier = Modifier.width(8.dp))
                             Button(onClick = { showSourceDialog = true }) {
                                 Text("Edit Source")
                             }
@@ -421,6 +397,7 @@ private fun LightSourceDialog(
 ) {
     var name by remember { mutableStateOf(source.name) }
     var sourceType by remember { mutableStateOf(source.sourceType) }
+    var distribution by remember { mutableStateOf(source.distribution) }
     var cwl by remember { mutableStateOf(source.cwlNm) }
     var opticalPower by remember { mutableStateOf(source.opticalPowerW) }
     var divX by remember { mutableStateOf(source.divergenceXDeg) }
@@ -429,7 +406,16 @@ private fun LightSourceDialog(
     var emitterH by remember { mutableStateOf(source.emitterHeightMm) }
     var posZ by remember { mutableStateOf(source.positionZMm) }
 
+    var selectedPresetName by remember {
+        mutableStateOf(
+            com.example.optical_designer.model.LightSourcePresets.ALL_PRESETS.firstOrNull { it.source.name == source.name }?.name
+                ?: com.example.optical_designer.model.LightSourcePresets.ALL_PRESETS.firstOrNull { it.source.sourceType == source.sourceType }?.name
+                ?: "Custom"
+        )
+    }
+
     var dropdownExpanded by remember { mutableStateOf(false) }
+    var distDropdownExpanded by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -451,10 +437,10 @@ private fun LightSourceDialog(
                         onExpandedChange = { dropdownExpanded = it }
                     ) {
                         OutlinedTextField(
-                            value = sourceType.displayName,
+                            value = selectedPresetName,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("Source Type") },
+                            label = { Text("Source Presets") },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded) },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -464,12 +450,54 @@ private fun LightSourceDialog(
                             expanded = dropdownExpanded,
                             onDismissRequest = { dropdownExpanded = false }
                         ) {
-                            for (type in SourceType.entries) {
+                            for (preset in com.example.optical_designer.model.LightSourcePresets.ALL_PRESETS) {
                                 DropdownMenuItem(
-                                    text = { Text(type.displayName) },
+                                    text = { Text(preset.name) },
                                     onClick = {
-                                        sourceType = type
+                                        selectedPresetName = preset.name
+                                        sourceType = preset.source.sourceType
+                                        distribution = preset.source.distribution
                                         dropdownExpanded = false
+                                        val defaults = preset.source
+                                        name = defaults.name
+                                        cwl = defaults.cwlNm
+                                        opticalPower = defaults.opticalPowerW
+                                        divX = defaults.divergenceXDeg
+                                        divY = defaults.divergenceYDeg
+                                        emitterW = defaults.emitterWidthMm
+                                        emitterH = defaults.emitterHeightMm
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    ExposedDropdownMenuBox(
+                        expanded = distDropdownExpanded,
+                        onExpandedChange = { distDropdownExpanded = it }
+                    ) {
+                        OutlinedTextField(
+                            value = distribution.displayName,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Light Spread Distribution") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = distDropdownExpanded) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                        )
+                        ExposedDropdownMenu(
+                            expanded = distDropdownExpanded,
+                            onDismissRequest = { distDropdownExpanded = false }
+                        ) {
+                            for (dist in com.example.optical_designer.model.LightSpreadDistribution.entries) {
+                                DropdownMenuItem(
+                                    text = { Text(dist.displayName) },
+                                    onClick = {
+                                        distribution = dist
+                                        distDropdownExpanded = false
                                     }
                                 )
                             }
@@ -558,6 +586,7 @@ private fun LightSourceDialog(
                     source.copy(
                         name = name,
                         sourceType = sourceType,
+                        distribution = distribution,
                         cwlNm = cwl,
                         opticalPowerW = opticalPower,
                         divergenceXDeg = divX,

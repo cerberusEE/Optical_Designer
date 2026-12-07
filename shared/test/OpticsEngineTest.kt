@@ -4,6 +4,8 @@ import com.example.optical_designer.engine.OpticalPresets
 import com.example.optical_designer.model.GlassMaterial
 import com.example.optical_designer.model.LensOrientation
 import com.example.optical_designer.model.LightSource
+import com.example.optical_designer.model.LightSourcePresets
+import com.example.optical_designer.model.LightSpreadDistribution
 import com.example.optical_designer.model.OpticalElement
 import com.example.optical_designer.model.OpticalElementType
 import com.example.optical_designer.model.SourceType
@@ -93,6 +95,47 @@ class OpticsEngineTest {
             result.outputDivergenceDeg in 0.05..0.35,
             "EE90 output divergence should be sub-degree (~0.27°), but was ${result.outputDivergenceDeg}°"
         )
+    }
+
+    @Test
+    fun `test selectable light source default parameters including custom`() {
+        val ledDefault = LightSource.defaultForType(SourceType.LED)
+        assertEquals("Luminus SST-20-WS White LED", ledDefault.name)
+        assertEquals(450.0, ledDefault.cwlNm, 0.1) // 450 nm blue pump peak
+        assertEquals(1.0, ledDefault.opticalPowerW, 0.01) // 1.0 W radiant flux
+        assertEquals(120.0, ledDefault.divergenceXDeg, 0.1) // 120° FWHM Lambertian viewing angle
+        assertEquals(120.0, ledDefault.divergenceYDeg, 0.1)
+        assertEquals(1.0, ledDefault.emitterWidthMm, 0.01) // 1.0 mm x 1.0 mm monolithic die
+        assertEquals(1.0, ledDefault.emitterHeightMm, 0.01)
+
+        val collimatedDefault = LightSource.defaultForType(SourceType.COLLIMATED)
+        assertEquals("Thorlabs CPS635 Collimated Laser", collimatedDefault.name)
+        assertEquals(635.0, collimatedDefault.cwlNm, 0.1)
+        assertEquals(0.0045, collimatedDefault.opticalPowerW, 1e-5) // 4.5 mW
+        assertEquals(3.8, collimatedDefault.emitterWidthMm, 0.1)
+        assertEquals(1.5, collimatedDefault.emitterHeightMm, 0.1)
+        assertTrue(collimatedDefault.divergenceYDeg < 0.1, "Collimated laser Y divergence should be sub-0.1°")
+
+        val customDefault = LightSource.defaultForType(SourceType.CUSTOM)
+        assertEquals("Custom Light Source", customDefault.name)
+        assertEquals(0.0, customDefault.cwlNm, 1e-6)
+        assertEquals(0.0, customDefault.opticalPowerW, 1e-6)
+        assertEquals(0.0, customDefault.divergenceXDeg, 1e-6)
+        assertEquals(0.0, customDefault.divergenceYDeg, 1e-6)
+        assertEquals(0.0, customDefault.emitterWidthMm, 1e-6)
+        assertEquals(0.0, customDefault.emitterHeightMm, 1e-6)
+    }
+
+    @Test
+    fun `test Cree XPEBGR green led preset parameters`() {
+        val preset = LightSourcePresets.CREE_XPEBGR
+        assertEquals("XPEBGR green led", preset.name)
+        assertEquals(525.0, preset.source.cwlNm, 0.1) // 525 nm green peak
+        assertEquals(0.35, preset.source.opticalPowerW, 0.01) // 0.35 W radiant flux
+        assertEquals(130.0, preset.source.divergenceXDeg, 0.1) // 130° FWHM viewing angle
+        assertEquals(130.0, preset.source.divergenceYDeg, 0.1)
+        assertEquals(1.0, preset.source.emitterWidthMm, 0.01) // 1.0 mm x 1.0 mm die
+        assertEquals(1.0, preset.source.emitterHeightMm, 0.01)
     }
 
     @Test
@@ -1201,6 +1244,58 @@ class OpticsEngineTest {
                 "Back focal length for ${spec.itemNumber} (f=${spec.focalLengthMm}mm) should match Thorlabs spec"
             )
         }
+    }
+
+    @Test
+    fun `test glass material spectral transmission curves`() {
+        // N-BK7 passband (350 - 2000 nm)
+        assertEquals(99.2, GlassMaterial.N_BK7.internalTransmissionAtWavelength(520.0), 0.01)
+        assertTrue(GlassMaterial.N_BK7.internalTransmissionAtWavelength(200.0) < 1.0, "N-BK7 should absorb UV light below 350nm")
+
+        // Germanium IR material passband (1800 - 14000 nm)
+        assertEquals(95.0, GlassMaterial.GERMANIUM.internalTransmissionAtWavelength(3000.0), 0.01)
+        assertTrue(GlassMaterial.GERMANIUM.internalTransmissionAtWavelength(520.0) < 0.1, "Germanium should be opaque to visible green light")
+
+        // Silicon IR material passband (1100 - 6000 nm)
+        assertEquals(96.0, GlassMaterial.SILICON.internalTransmissionAtWavelength(2000.0), 0.01)
+        assertTrue(GlassMaterial.SILICON.internalTransmissionAtWavelength(500.0) < 0.1, "Silicon should be opaque to visible light")
+    }
+
+    @Test
+    fun `test light spread distributions in ray trace calculations`() {
+        val gaussianSource = LightSource(
+            name = "Gaussian Source",
+            sourceType = SourceType.LASER_DIODE,
+            distribution = LightSpreadDistribution.GAUSSIAN,
+            cwlNm = 635.0,
+            divergenceYDeg = 10.0
+        )
+        val lambertianSource = LightSource(
+            name = "Lambertian Source",
+            sourceType = SourceType.LED,
+            distribution = LightSpreadDistribution.LAMBERTIAN,
+            cwlNm = 635.0,
+            divergenceYDeg = 10.0
+        )
+
+        val elements = listOf(
+            OpticalElement(
+                id = "lens_1",
+                name = "Plano-Convex Lens",
+                type = OpticalElementType.PLANO_CONVEX,
+                positionZMm = 50.0,
+                clearApertureMm = 30.0,
+                focalLengthMm = 50.0
+            )
+        )
+
+        val gResult = AnalyticalOpticsEngine.calculateSystem(gaussianSource, elements)
+        val lResult = AnalyticalOpticsEngine.calculateSystem(lambertianSource, elements)
+
+        assertNotNull(gResult)
+        assertNotNull(lResult)
+        assertTrue(gResult.opticalEfficiencyPct > 0.0)
+        assertTrue(lResult.opticalEfficiencyPct > 0.0)
     }
 }
 

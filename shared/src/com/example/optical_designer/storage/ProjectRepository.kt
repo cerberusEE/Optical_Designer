@@ -44,21 +44,33 @@ object ProjectRepository {
 
     fun saveProjectToLibrary(project: OpticalProject): OpticalProject {
         val currentList = getSavedProjects().toMutableList()
-        val updatedProject = project.copy(updatedAt = currentTimeMillis())
-        val index = currentList.indexOfFirst { it.id == updatedProject.id }
+        val index = currentList.indexOfFirst { it.id == project.id }
 
-        if (index >= 0) {
-            currentList[index] = updatedProject
+        val targetProject = if (index >= 0) {
+            val existing = currentList[index]
+            if (existing.name != project.name) {
+                // When a project is saved with a new name, make that a new project. Do not rename the old project.
+                project.copy(id = generateUuid(), updatedAt = currentTimeMillis())
+            } else {
+                project.copy(updatedAt = currentTimeMillis())
+            }
         } else {
-            currentList.add(0, updatedProject) // Add to top
+            project.copy(updatedAt = currentTimeMillis())
+        }
+
+        val updatedIndex = currentList.indexOfFirst { it.id == targetProject.id }
+        if (updatedIndex >= 0) {
+            currentList[updatedIndex] = targetProject
+        } else {
+            currentList.add(0, targetProject) // Add to top
         }
 
         val json = ProjectJsonSerializer.serializeProjectList(currentList)
         PlatformStorage.saveString(KEY_SAVED_PROJECTS, json)
 
         // Also sync to active project
-        saveActiveProject(updatedProject)
-        return updatedProject
+        saveActiveProject(targetProject)
+        return targetProject
     }
 
     fun deleteProjectFromLibrary(projectId: String) {

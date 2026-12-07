@@ -123,19 +123,148 @@ data class GlassMaterial(
             ACRYLIC
         )
     }
+
+    /**
+     * Calculates wavelength-dependent internal transmission percentage for this material type.
+     * Models physical UV & IR absorption cutoffs and passband limits.
+     */
+    fun internalTransmissionAtWavelength(cwlNm: Double): Double {
+        if (cwlNm <= 0.0) return internalTransmissionPct
+        val (minWl, maxWl, transitionWidth) = when (this.name) {
+            FUSED_SILICA.name -> Triple(180.0, 2500.0, 20.0)
+            GERMANIUM.name -> Triple(1800.0, 14000.0, 100.0)
+            SILICON.name -> Triple(1100.0, 6000.0, 50.0)
+            ZNSE.name -> Triple(600.0, 20000.0, 40.0)
+            CAF2.name -> Triple(180.0, 8000.0, 30.0)
+            SAPPHIRE.name -> Triple(200.0, 5000.0, 30.0)
+            F2.name -> Triple(370.0, 2200.0, 25.0)
+            N_SF11.name -> Triple(380.0, 2500.0, 25.0)
+            ACRYLIC.name -> Triple(380.0, 1100.0, 20.0)
+            else -> Triple(350.0, 2000.0, 30.0) // Default N-BK7
+        }
+
+        return when {
+            cwlNm < minWl -> {
+                val delta = minWl - cwlNm
+                (internalTransmissionPct * kotlin.math.exp(- (delta * delta) / (2.0 * transitionWidth * transitionWidth))).coerceAtLeast(0.0)
+            }
+            cwlNm > maxWl -> {
+                val delta = cwlNm - maxWl
+                (internalTransmissionPct * kotlin.math.exp(- (delta * delta) / (2.0 * transitionWidth * transitionWidth))).coerceAtLeast(0.0)
+            }
+            else -> internalTransmissionPct
+        }
+    }
+}
+
+enum class LightSpreadDistribution(val displayName: String) {
+    LAMBERTIAN("Lambertian (Cos θ)"),
+    GAUSSIAN("Gaussian (TEM00)"),
+    UNIFORM("Uniform (Flat-top)"),
+    ISOTROPIC("Isotropic (Point)");
+
+    companion object {
+        fun defaultForSourceType(type: SourceType): LightSpreadDistribution = when (type) {
+            SourceType.LASER_DIODE, SourceType.COLLIMATED -> GAUSSIAN
+            SourceType.POINT_SOURCE -> ISOTROPIC
+            SourceType.LED, SourceType.CUSTOM -> LAMBERTIAN
+        }
+    }
 }
 
 enum class SourceType(val displayName: String) {
-    LED("LED Source"),
+    LED("Luminus SST-20-WS White LED"),
+    COLLIMATED("Thorlabs CPS635 Collimated Laser"),
+    CUSTOM("Custom"),
     LASER_DIODE("Laser Diode"),
-    COLLIMATED("Collimated Laser"),
     POINT_SOURCE("Point Source")
+}
+
+data class LightSourcePreset(
+    val name: String,
+    val description: String,
+    val source: LightSource
+)
+
+object LightSourcePresets {
+    val LUMINUS_SST20 = LightSourcePreset(
+        name = "Luminus SST-20-WS White LED",
+        description = "Monolithic 1x1 mm high power white LED, 120° viewing angle, 1.0W radiant flux",
+        source = LightSource(
+            id = "preset_sst20",
+            name = "Luminus SST-20-WS White LED",
+            sourceType = SourceType.LED,
+            cwlNm = 450.0,
+            opticalPowerW = 1.0,
+            divergenceXDeg = 120.0,
+            divergenceYDeg = 120.0,
+            emitterWidthMm = 1.0,
+            emitterHeightMm = 1.0
+        )
+    )
+
+    val THORLABS_CPS635 = LightSourcePreset(
+        name = "Thorlabs CPS635 Collimated Laser",
+        description = "Red 635nm 4.5mW collimated laser module, 3.8x1.5mm beam size",
+        source = LightSource(
+            id = "preset_cps635",
+            name = "Thorlabs CPS635 Collimated Laser",
+            sourceType = SourceType.COLLIMATED,
+            cwlNm = 635.0,
+            opticalPowerW = 0.0045,
+            divergenceXDeg = 0.046,
+            divergenceYDeg = 0.034,
+            emitterWidthMm = 3.8,
+            emitterHeightMm = 1.5
+        )
+    )
+
+    val CREE_XPEBGR = LightSourcePreset(
+        name = "XPEBGR green led",
+        description = "Cree XLamp XP-E2 525nm Green LED (XPEBGR-L1-0000-00G03), 130° viewing angle, 0.35W radiant flux",
+        source = LightSource(
+            id = "preset_xpebgr",
+            name = "XPEBGR green led",
+            sourceType = SourceType.LED,
+            cwlNm = 525.0,
+            opticalPowerW = 0.35,
+            divergenceXDeg = 130.0,
+            divergenceYDeg = 130.0,
+            emitterWidthMm = 1.0,
+            emitterHeightMm = 1.0
+        )
+    )
+
+    val CUSTOM = LightSourcePreset(
+        name = "Custom",
+        description = "User-defined light source with 0 default parameters",
+        source = LightSource(
+            id = "preset_custom",
+            name = "Custom Light Source",
+            sourceType = SourceType.CUSTOM,
+            cwlNm = 0.0,
+            opticalPowerW = 0.0,
+            divergenceXDeg = 0.0,
+            divergenceYDeg = 0.0,
+            emitterWidthMm = 0.0,
+            emitterHeightMm = 0.0
+        )
+    )
+
+    /** Dynamic list of all available default light source presets */
+    val ALL_PRESETS: List<LightSourcePreset> = listOf(
+        LUMINUS_SST20,
+        CREE_XPEBGR,
+        THORLABS_CPS635,
+        CUSTOM
+    )
 }
 
 data class LightSource(
     val id: String = "light_source",
     val name: String = "Light Source",
     val sourceType: SourceType = SourceType.LED,
+    val distribution: LightSpreadDistribution = LightSpreadDistribution.defaultForSourceType(sourceType),
     val cwlNm: Double = 520.0,         // Center Wavelength in nm
     val opticalPowerW: Double = 1.0,   // Total source radiant flux / power in Watts
     val divergenceXDeg: Double = 30.0,   // Full angle X divergence in deg (optional 2-axis)
@@ -143,7 +272,45 @@ data class LightSource(
     val emitterWidthMm: Double = 1.0,    // Emitter X dimension in mm
     val emitterHeightMm: Double = 1.0,   // Emitter Y dimension in mm
     val positionZMm: Double = 0.0        // Z location on optical axis
-)
+) {
+    companion object {
+        fun defaultForType(
+            type: SourceType,
+            id: String = "light_source",
+            positionZMm: Double = 0.0
+        ): LightSource {
+            val matchedPreset = LightSourcePresets.ALL_PRESETS.firstOrNull { it.source.sourceType == type }
+            val template = matchedPreset?.source ?: when (type) {
+                SourceType.LASER_DIODE -> LightSource(
+                    id = id,
+                    name = "635nm Red Laser Diode",
+                    sourceType = SourceType.LASER_DIODE,
+                    distribution = LightSpreadDistribution.GAUSSIAN,
+                    cwlNm = 635.0,
+                    opticalPowerW = 0.005,
+                    divergenceXDeg = 30.0,
+                    divergenceYDeg = 12.0,
+                    emitterWidthMm = 0.1,
+                    emitterHeightMm = 0.1
+                )
+                SourceType.POINT_SOURCE -> LightSource(
+                    id = id,
+                    name = "Point Source",
+                    sourceType = SourceType.POINT_SOURCE,
+                    distribution = LightSpreadDistribution.ISOTROPIC,
+                    cwlNm = 520.0,
+                    opticalPowerW = 0.1,
+                    divergenceXDeg = 30.0,
+                    divergenceYDeg = 30.0,
+                    emitterWidthMm = 0.01,
+                    emitterHeightMm = 0.01
+                )
+                else -> LightSourcePresets.CUSTOM.source
+            }
+            return template.copy(id = id, positionZMm = positionZMm)
+        }
+    }
+}
 
 enum class OpticalElementType(val displayName: String) {
     PLANO_CONVEX("Plano-Convex Lens"),
@@ -187,18 +354,21 @@ data class OpticalElement(
         get() = explicitThicknessMm ?: calculateLensThickness(type, focalLengthMm, clearApertureMm, material.nd)
 
     /**
-     * Calculates net optical throughput transmission fraction for this element.
+     * Calculates net optical throughput transmission fraction for this element at a given wavelength.
      */
-    val effectiveTransmissionFraction: Double
-        get() {
-            if (!enabled) return 1.0
-            if (type == OpticalElementType.DETECTOR || type == OpticalElementType.APERTURE_STOP) return 1.0
-            if (isCoated) return (customTransmissionPct / 100.0).coerceIn(0.0, 1.0)
+    fun effectiveTransmissionFraction(cwlNm: Double = 520.0): Double {
+        if (!enabled) return 1.0
+        if (type == OpticalElementType.DETECTOR || type == OpticalElementType.APERTURE_STOP) return 1.0
+        if (isCoated) return (customTransmissionPct / 100.0).coerceIn(0.0, 1.0)
 
-            val surfaceLoss = (1.0 - material.surfaceReflectance * 2.0).coerceIn(0.0, 1.0)
-            val internalTrans = (material.internalTransmissionPct / 100.0).coerceIn(0.0, 1.0)
-            return surfaceLoss * internalTrans
-        }
+        val spectralInternalPct = material.internalTransmissionAtWavelength(cwlNm)
+        val surfaceLoss = (1.0 - material.surfaceReflectance * 2.0).coerceIn(0.0, 1.0)
+        val internalTrans = (spectralInternalPct / 100.0).coerceIn(0.0, 1.0)
+        return surfaceLoss * internalTrans
+    }
+
+    val effectiveTransmissionFraction: Double
+        get() = effectiveTransmissionFraction(520.0)
 }
 
 /**

@@ -226,15 +226,6 @@ fun OpticalDesignerApp() {
                             onElementsChange = { newElements ->
                                 opticalElements = newElements
                                 persistActiveSession(updatedElements = newElements)
-                            },
-                            onSelectPreset = { preset ->
-                                lightSource = preset.source
-                                opticalElements = preset.elements
-                                persistActiveSession(
-                                    updatedSource = preset.source,
-                                    updatedElements = preset.elements,
-                                    updatedName = preset.name
-                                )
                             }
                         )
                     }

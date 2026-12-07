@@ -517,35 +517,35 @@ object AnalyticalOpticsEngine {
             val theta1 = theta - deltaThetaHalf
             val theta2 = theta + deltaThetaHalf
 
-            val wSpatial = when (source.sourceType) {
-                com.example.optical_designer.model.SourceType.LASER_DIODE,
-                com.example.optical_designer.model.SourceType.COLLIMATED -> {
+            val wSpatial = when (source.distribution) {
+                com.example.optical_designer.model.LightSpreadDistribution.GAUSSIAN -> {
                     kotlin.math.exp(-2.0 * tY * tY)
                 }
-                com.example.optical_designer.model.SourceType.LED,
-                com.example.optical_designer.model.SourceType.POINT_SOURCE -> {
+                else -> {
                     1.0
                 }
             }
 
-            val wAngular = when (source.sourceType) {
-                com.example.optical_designer.model.SourceType.LASER_DIODE,
-                com.example.optical_designer.model.SourceType.COLLIMATED -> {
+            val wAngular = when (source.distribution) {
+                com.example.optical_designer.model.LightSpreadDistribution.GAUSSIAN -> {
                     val refHalfRad = max(1e-6, divHalfRad)
                     kotlin.math.exp(-2.0 * (theta / refHalfRad).pow(2))
                 }
-                com.example.optical_designer.model.SourceType.LED -> {
-                    if (theta1 < 0.0 && theta2 > 0.0) {
-                        0.5 * (kotlin.math.sin(theta1) * kotlin.math.sin(theta1) + kotlin.math.sin(theta2) * kotlin.math.sin(theta2))
-                    } else {
-                        0.5 * abs(kotlin.math.sin(theta2) * kotlin.math.sin(theta2) - kotlin.math.sin(theta1) * kotlin.math.sin(theta1))
-                    }
-                }
-                com.example.optical_designer.model.SourceType.POINT_SOURCE -> {
+                com.example.optical_designer.model.LightSpreadDistribution.ISOTROPIC -> {
                     if (theta1 < 0.0 && theta2 > 0.0) {
                         (1.0 - cos(theta1)) + (1.0 - cos(theta2))
                     } else {
                         abs(cos(theta1) - cos(theta2))
+                    }
+                }
+                com.example.optical_designer.model.LightSpreadDistribution.UNIFORM -> {
+                    1.0
+                }
+                com.example.optical_designer.model.LightSpreadDistribution.LAMBERTIAN -> { // Lambertian profile
+                    if (theta1 < 0.0 && theta2 > 0.0) {
+                        0.5 * (kotlin.math.sin(theta1) * kotlin.math.sin(theta1) + kotlin.math.sin(theta2) * kotlin.math.sin(theta2))
+                    } else {
+                        0.5 * abs(kotlin.math.sin(theta2) * kotlin.math.sin(theta2) - kotlin.math.sin(theta1) * kotlin.math.sin(theta1))
                     }
                 }
             }
@@ -733,7 +733,7 @@ object AnalyticalOpticsEngine {
                         refractSurface(ray, nBefore = presc.nGlass, nAfter = 1.0, radius = presc.r2)
                     }
 
-                    fresnelTransmissionFraction *= elem.effectiveTransmissionFraction
+                    fresnelTransmissionFraction *= elem.effectiveTransmissionFraction(source.cwlNm)
 
                     // Track minimum RMS spot size focal waist Z across all surviving rays
                     val unblocked = rayBundle.filter { !it.isBlocked }

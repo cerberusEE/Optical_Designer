@@ -74,4 +74,30 @@ class ProjectRepositoryTest {
         val loaded = ProjectRepository.getSavedEvaluationRangeMeters()
         assertEquals(10.5, loaded)
     }
+
+    @Test
+    fun testSavingProjectWithNewNameCreatesNewProject() {
+        val originalProj = OpticalProject(
+            id = "save_as_p1",
+            name = "Original Name",
+            source = OpticalPresets.LED_COLLIMATOR_1.source,
+            elements = OpticalPresets.LED_COLLIMATOR_1.elements
+        )
+
+        // Save original to library
+        ProjectRepository.saveProjectToLibrary(originalProj)
+        val initialList = ProjectRepository.getSavedProjects()
+        assertTrue(initialList.any { it.id == "save_as_p1" && it.name == "Original Name" })
+
+        // Save project with a modified name
+        val renamedProj = originalProj.copy(name = "New Project Name")
+        val savedNewProj = ProjectRepository.saveProjectToLibrary(renamedProj)
+
+        val updatedList = ProjectRepository.getSavedProjects()
+        // The original project with ID 'save_as_p1' and name 'Original Name' should still exist in the library
+        assertTrue(updatedList.any { it.id == "save_as_p1" && it.name == "Original Name" }, "Original project should not be renamed")
+        // A new project with a new ID and name 'New Project Name' should be added
+        assertTrue(updatedList.any { it.id != "save_as_p1" && it.name == "New Project Name" }, "A new project should be created for the new name")
+        assertEquals("New Project Name", savedNewProj.name)
+    }
 }

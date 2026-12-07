@@ -3,6 +3,7 @@ package com.example.optical_designer.storage
 import com.example.optical_designer.engine.OpticalPresets
 import com.example.optical_designer.model.GlassMaterial
 import com.example.optical_designer.model.LightSource
+import com.example.optical_designer.model.LightSpreadDistribution
 import com.example.optical_designer.model.OpticalElement
 import com.example.optical_designer.model.OpticalElementType
 import com.example.optical_designer.model.OpticalProject
@@ -260,6 +261,7 @@ object ProjectJsonSerializer {
                 "id" to JsonValue.JsonString(source.id),
                 "name" to JsonValue.JsonString(source.name),
                 "sourceType" to JsonValue.JsonString(source.sourceType.name),
+                "distribution" to JsonValue.JsonString(source.distribution.name),
                 "cwlNm" to JsonValue.JsonNumber(source.cwlNm),
                 "opticalPowerW" to JsonValue.JsonNumber(source.opticalPowerW),
                 "divergenceXDeg" to JsonValue.JsonNumber(source.divergenceXDeg),
@@ -334,10 +336,18 @@ object ProjectJsonSerializer {
             SourceType.LED
         }
 
+        val distStr = obj.getString("distribution", "")
+        val distribution = try {
+            LightSpreadDistribution.valueOf(distStr)
+        } catch (_: Exception) {
+            LightSpreadDistribution.defaultForSourceType(sourceType)
+        }
+
         return LightSource(
             id = obj.getString("id", "light_source"),
             name = obj.getString("name", "Light Source"),
             sourceType = sourceType,
+            distribution = distribution,
             cwlNm = obj.getDouble("cwlNm", 520.0),
             opticalPowerW = obj.getDouble("opticalPowerW", 1.0),
             divergenceXDeg = obj.getDouble("divergenceXDeg", 30.0),
